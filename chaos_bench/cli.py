@@ -50,7 +50,7 @@ def run(args: argparse.Namespace) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     identity = {
         "annotationsSha256": hashlib.sha256(args.annotations.read_bytes()).hexdigest(),
-        "endpoint": args.endpoint.rstrip("/"), "analyzer": args.analyzer,
+        "endpoint": (args.endpoint_identity or args.endpoint).rstrip("/"), "analyzer": args.analyzer,
         "apiVersion": args.api_version,
         "images": {
             row["data_id"]: hashlib.sha256((args.images / row["image"]).read_bytes()).hexdigest()
@@ -97,6 +97,7 @@ def main() -> None:
     evaluate.add_argument("--images", type=Path, required=True)
     evaluate.add_argument("--output", type=Path, required=True)
     evaluate.add_argument("--endpoint", required=True)
+    evaluate.add_argument("--endpoint-identity", help="Stable origin identity when a local gateway forwards requests.")
     evaluate.add_argument("--analyzer", default="prebuilt-layout")
     evaluate.add_argument("--api-version", default="2025-11-01")
     evaluate.add_argument("--parallel", type=int, default=2)
