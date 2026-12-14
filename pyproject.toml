@@ -11,3 +11,6 @@ dependencies = ["httpx>=0.27,<1"]
 
 [project.scripts]
 chaos-bench = "chaos_bench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["chaos_bench"]
