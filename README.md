@@ -21,6 +21,20 @@ chaos-bench run --annotations /path/CHAOS-Bench.jsonl --images /path \
   --output /path/run --endpoint https://example.services.ai.azure.com
 ```
 
+The Mistral OCR pipeline sends each released page image as a base64 `image_url`
+to Mistral OCR (`mistral-ocr-4-0` by default) and evaluates the returned page
+markdown. Set `MISTRAL_API_KEY`, then run against Mistral's direct API or an
+Azure AI Foundry deployment:
+
+```sh
+chaos-bench run --provider mistral --annotations /path/CHAOS-Bench.jsonl \
+  --images /path --output /path/run --model mistral-ocr-4-0
+
+chaos-bench run --provider mistral_azure --annotations /path/CHAOS-Bench.jsonl \
+  --images /path --output /path/run --endpoint https://example.services.ai.azure.com \
+  --model mistral-ocr-4-0
+```
+
 `results.json` records per-page status and recall, and `summary.json` records
 coverage and the headline. A missing or failed page makes the headline null;
 it is never silently counted as a valid scored page. Predictions are private

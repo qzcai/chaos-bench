@@ -11,6 +11,7 @@ import httpx
 
 from .azure import analyze
 from .evaluate import page_recall, summarize
+from .mistral import DEFAULT_MISTRAL_ENDPOINT, DEFAULT_MISTRAL_MODEL, analyze as analyze_mistral
 
 
 def write_json(path: Path, value: object) -> None:
@@ -47,16 +48,40 @@ def run(args: argparse.Namespace) -> None:
     annotations = records(args.annotations, args.images)
     if args.parallel < 1:
         raise ValueError("Parallelism must be positive.")
-    args.output.mkdir(parents=True, exist_ok=True)
-    identity = {
-        "annotationsSha256": hashlib.sha256(args.annotations.read_bytes()).hexdigest(),
-        "endpoint": (args.endpoint_identity or args.endpoint).rstrip("/"), "analyzer": args.analyzer,
-        "apiVersion": args.api_version,
-        "images": {
-            row["data_id"]: hashlib.sha256((args.images / row["image"]).read_bytes()).hexdigest()
-            for row in annotations
-        },
+    provider = getattr(args, "provider", "azure_cu")
+    images_digest = {
+        row["data_id"]: hashlib.sha256((args.images / row["image"]).read_bytes()).hexdigest()
+        for row in annotations
     }
+    annotations_digest = hashlib.sha256(args.annotations.read_bytes()).hexdigest()
+    if provider == "azure_cu":
+        if not args.endpoint:
+            raise ValueError("--endpoint is required for provider 'azure_cu'.")
+        identity = {
+            "annotationsSha256": annotations_digest,
+            "endpoint": (args.endpoint_identity or args.endpoint).rstrip("/"), "analyzer": args.analyzer,
+            "apiVersion": args.api_version,
+            "images": images_digest,
+        }
+        infer = lambda image: analyze(image, args.endpoint, args.analyzer, args.api_version)
+    elif provider in {"mistral", "mistral_azure"}:
+        azure = provider == "mistral_azure"
+        endpoint = args.endpoint or (None if azure else DEFAULT_MISTRAL_ENDPOINT)
+        if not endpoint:
+            raise ValueError("--endpoint is required for provider 'mistral_azure'.")
+        model = getattr(args, "model", DEFAULT_MISTRAL_MODEL)
+        identity = {
+            "annotationsSha256": annotations_digest,
+            "provider": provider,
+            "endpoint": (args.endpoint_identity or endpoint).rstrip("/"),
+            "model": model,
+            "images": images_digest,
+        }
+        infer = lambda image: analyze_mistral(image, endpoint=endpoint, model=model, azure=azure)
+    else:
+        raise ValueError(f"Unsupported provider: {provider!r}")
+
+    args.output.mkdir(parents=True, exist_ok=True)
     identity_path = args.output / "identity.json"
     if identity_path.exists():
         if not args.resume or json.loads(identity_path.read_bytes()) != identity:
@@ -71,7 +96,7 @@ def run(args: argparse.Namespace) -> None:
             if args.resume and prediction.is_file():
                 text = json.loads(prediction.read_bytes())["text"]
             else:
-                text = analyze(args.images / row["image"], args.endpoint, args.analyzer, args.api_version)
+                text = infer(args.images / row["image"])
                 write_json(prediction, {"text": text})
         except (httpx.HTTPError, OSError, ValueError, RuntimeError, TimeoutError) as error:
             return {"id": page, "status": "inference_error", "recall": None, "error": str(error)}
@@ -96,10 +121,12 @@ def main() -> None:
     evaluate.add_argument("--annotations", type=Path, required=True)
     evaluate.add_argument("--images", type=Path, required=True)
     evaluate.add_argument("--output", type=Path, required=True)
-    evaluate.add_argument("--endpoint", required=True)
+    evaluate.add_argument("--provider", choices=("azure_cu", "mistral", "mistral_azure"), default="azure_cu")
+    evaluate.add_argument("--endpoint")
     evaluate.add_argument("--endpoint-identity", help="Stable origin identity when a local gateway forwards requests.")
     evaluate.add_argument("--analyzer", default="prebuilt-layout")
     evaluate.add_argument("--api-version", default="2025-11-01")
+    evaluate.add_argument("--model", default=DEFAULT_MISTRAL_MODEL)
     evaluate.add_argument("--parallel", type=int, default=2)
     evaluate.add_argument("--resume", action="store_true")
     args = parser.parse_args()
